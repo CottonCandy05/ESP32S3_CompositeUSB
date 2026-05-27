@@ -28,8 +28,8 @@ and MIDI note events with simple, Arduino-like commands.
     |   |-- bootloader.bin       
     |   |-- partition-table.bin  
     |   `-- micropython.bin      
+    |-- lib/                         (Offline USB library dependencies)
     |-- composite_USB.py             (The core driver library)
-    |-- dependency.py                (Wi-Fi installer for required packages)
     |-- test.py                      (Interactive CLI testing script)
     `-- readme.txt               
 
@@ -65,16 +65,16 @@ You will need esptool installed on your PC. If you don't have it yet:
    normally.
 
 ================================================================================
-  STEP 2 -- INSTALL USB DEPENDENCIES
+  STEP 2 -- UPLOAD OFFLINE LIBRARIES (NO WI-FI REQUIRED)
 ================================================================================
 
+To make mass-deployment easy, all required libraries are included offline.
+
 1. Open your MicroPython IDE (Thonny is recommended) and connect to the board.
-2. Open dependency.py in your IDE.
-3. Edit the SSID and PASSWORD variables to match your local Wi-Fi.
-4. Hit "Run".
-5. The board will connect to the internet and permanently download the required 
-   usb-device-keyboard and usb-device-midi packages into its /lib folder.
-   Wait until you see the "All done" message.
+2. Open the file manager view (View -> Files in Thonny).
+3. Upload the entire "lib" folder from this package directly to the ROOT
+   directory of your ESP32-S3.
+4. Upload "composite_USB.py" and "test.py" to the ROOT directory as well.
 
 ================================================================================
   STEP 3 -- RUN THE HARDWARE SHOWCASE
@@ -84,18 +84,17 @@ Because activating new USB hardware endpoints forces the ESP32 to disconnect
 and re-enumerate on the host PC, Thonny will crash/disconnect during testing. 
 This is normal. We will use PuTTY to interact with the device safely.
 
-1. Upload composite_USB.py and test.py to the board's ROOT directory.
-2. Open test.py in Thonny and hit "Run". 
-3. As soon as you see "Initializing composite USB...", CLOSE THONNY COMPLETELY.
-4. Wait 3 seconds. You should hear the Windows "USB Connected" chime.
-5. Install and open PuTTY (installer provided in the Extras folder).
+1. Open test.py in Thonny and hit "Run". 
+2. As soon as you see "Initializing composite USB...", CLOSE THONNY COMPLETELY.
+3. Wait 3 seconds. You should hear the Windows "USB Connected" chime.
+4. Install and open PuTTY (installer provided in the Extras folder).
    - Go to Terminal in the left menu.
    - Set "Local echo" to "Force on".
    - Set "Local line editing" to "Force on".
    - Go to Session, select Serial, enter your COM port, and set Speed 115200.
    - Click "Open".
 
-6. You are now communicating with the ESP32-S3's virtual serial port! 
+5. You are now communicating with the ESP32-S3's virtual serial port! 
    - Type k and press Enter. Quickly click into a blank Notepad window. 
      The ESP32 will type "Hello".
    - Type :combo 0xe0+0x04 and press Enter. The ESP32 will execute Ctrl+A.
@@ -127,10 +126,6 @@ To use this library in your own projects, import it and call .begin():
 ================================================================================
   TROUBLESHOOTING
 ================================================================================
-
-  SYMPTOM: "OSError: -202" when running dependency.py
-  CAUSE:   The board could not reach the internet. 
-  FIX:     Double-check your Wi-Fi SSID and Password.
 
   SYMPTOM: Thonny throws "ConnectionError: EOF" and the board crashes.
   CAUSE:   This is expected behavior. When deck.begin() runs, the USB port
