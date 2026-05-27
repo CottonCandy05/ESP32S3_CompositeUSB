@@ -2,9 +2,9 @@
 composite_USB.py - Composite USB device driver for MicroPython on ESP32-S3.
 
 A single native USB connection exposes three concurrent interfaces to the host:
-    * CDC serial   - the built-in REPL is preserved and reused for command I/O
-    * HID keyboard - full US-ASCII typing, named keys, multi-key chords
-    * USB MIDI     - note on/off, control change, program change, pitch bend
+* CDC serial   - the built-in REPL is preserved and reused for command I/O
+* HID keyboard - full US-ASCII typing, named keys, multi-key chords
+* USB MIDI     - note on/off, control change, program change, pitch bend
 
 Quick start:
     import control_deck as cd
@@ -13,6 +13,12 @@ Quick start:
     deck.keyboard.type("Hello, World!\\n")
     deck.keyboard.combo(cd.KEY_LEFT_CTRL, cd.key('a'))
     deck.midi.note_on(0, 60, 127)
+
+USB DEVICE IDENTITY:
+    The host-visible descriptors (VID, PID, Manufacturer, Product Name,
+    Serial Number, Device Version) are defined in the USB DESCRIPTOR
+    CONFIGURATION block immediately below the imports. Edit those
+    constants to brand the device before flashing for mass production.
 """
 
 import sys
@@ -23,71 +29,108 @@ from usb.device.keyboard import KeyboardInterface
 from usb.device.midi import MIDIInterface
 
 
-# HID usage IDs
-KEY_LEFT_CTRL   = 0xE0
-KEY_LEFT_SHIFT  = 0xE1
-KEY_LEFT_ALT    = 0xE2
-KEY_LEFT_GUI    = 0xE3
-KEY_RIGHT_CTRL  = 0xE4
-KEY_RIGHT_SHIFT = 0xE5
-KEY_RIGHT_ALT   = 0xE6
-KEY_RIGHT_GUI   = 0xE7
+# =============================================================================
+# USB DESCRIPTOR CONFIGURATION  --  EDIT THESE FOR YOUR PRODUCT
+# -----------------------------------------------------------------------------
+# These descriptors identify the composite device to the host operating
+# system. All three interfaces (CDC serial, HID keyboard, MIDI) share a
+# single Vendor ID, Product ID, Manufacturer string, and Product string;
+# this is how composite USB devices work -- the device-level descriptors
+# apply to the whole device, while each interface contributes its own
+# class-specific descriptors automatically.
+#
+# Change these values BEFORE flashing boards for mass production. Any
+# value left as None tells MicroPython to use its built-in default.
+#
+# Notes on values:
+#   * VID and PID are 16-bit integers. For commercial distribution you
+#     must obtain a Vendor ID from USB-IF (https://www.usb.org).
+#     0xCAFE is a common placeholder used by TinyUSB examples and is
+#     suitable for development and in-house deployments.
+#   * USB_SERIAL_NUMBER = None auto-generates a unique serial from the
+#     chip's hardware ID, which keeps each individual board uniquely
+#     identifiable on the host (recommended for production).
+#   * USB_DEVICE_VERSION is a Binary-Coded Decimal release number,
+#     e.g. 0x0100 = v1.00, 0x0210 = v2.10.
+# =============================================================================
 
-KEY_ENTER       = 0x28
-KEY_ESC         = 0x29
-KEY_BACKSPACE   = 0x2A
-KEY_TAB         = 0x2B
-KEY_SPACE       = 0x2C
-KEY_CAPS_LOCK   = 0x39
-KEY_F1          = 0x3A
-KEY_F2          = 0x3B
-KEY_F3          = 0x3C
-KEY_F4          = 0x3D
-KEY_F5          = 0x3E
-KEY_F6          = 0x3F
-KEY_F7          = 0x40
-KEY_F8          = 0x41
-KEY_F9          = 0x42
-KEY_F10         = 0x43
-KEY_F11         = 0x44
-KEY_F12         = 0x45
-KEY_PRINT_SCR   = 0x46
+USB_VENDOR_ID      = 0xCAFE                 # 16-bit hex VID (e.g. 0x239A Adafruit, 0x2E8A RPi)
+USB_PRODUCT_ID     = 0x4011                 # 16-bit hex PID, unique per product line
+USB_MANUFACTURER   = "Custom Devices"       # Manufacturer string descriptor
+USB_PRODUCT_NAME   = "Control Deck USB"     # Product name string descriptor
+USB_SERIAL_NUMBER  = None                   # None = auto-generate from chip unique ID
+USB_DEVICE_VERSION = 0x0100                 # Device release in BCD (0x0100 = v1.00)
+
+# =============================================================================
+# END USB DESCRIPTOR CONFIGURATION
+# =============================================================================
+
+
+# HID usage IDs
+KEY_LEFT_CTRL = 0xE0
+KEY_LEFT_SHIFT = 0xE1
+KEY_LEFT_ALT = 0xE2
+KEY_LEFT_GUI = 0xE3
+KEY_RIGHT_CTRL = 0xE4
+KEY_RIGHT_SHIFT = 0xE5
+KEY_RIGHT_ALT = 0xE6
+KEY_RIGHT_GUI = 0xE7
+
+KEY_ENTER = 0x28
+KEY_ESC = 0x29
+KEY_BACKSPACE = 0x2A
+KEY_TAB = 0x2B
+KEY_SPACE = 0x2C
+KEY_CAPS_LOCK = 0x39
+KEY_F1 = 0x3A
+KEY_F2 = 0x3B
+KEY_F3 = 0x3C
+KEY_F4 = 0x3D
+KEY_F5 = 0x3E
+KEY_F6 = 0x3F
+KEY_F7 = 0x40
+KEY_F8 = 0x41
+KEY_F9 = 0x42
+KEY_F10 = 0x43
+KEY_F11 = 0x44
+KEY_F12 = 0x45
+KEY_PRINT_SCR = 0x46
 KEY_SCROLL_LOCK = 0x47
-KEY_PAUSE       = 0x48
-KEY_INSERT      = 0x49
-KEY_HOME        = 0x4A
-KEY_PAGE_UP     = 0x4B
-KEY_DELETE      = 0x4C
-KEY_END         = 0x4D
-KEY_PAGE_DOWN   = 0x4E
-KEY_RIGHT       = 0x4F
-KEY_LEFT        = 0x50
-KEY_DOWN        = 0x51
-KEY_UP          = 0x52
-KEY_NUM_LOCK    = 0x53
+KEY_PAUSE = 0x48
+KEY_INSERT = 0x49
+KEY_HOME = 0x4A
+KEY_PAGE_UP = 0x4B
+KEY_DELETE = 0x4C
+KEY_END = 0x4D
+KEY_PAGE_DOWN = 0x4E
+KEY_RIGHT = 0x4F
+KEY_LEFT = 0x50
+KEY_DOWN = 0x51
+KEY_UP = 0x52
+KEY_NUM_LOCK = 0x53
 KEY_APPLICATION = 0x65
 
 
 _ASCII_PUNCT = {
-    ' ':  (0,              0x2C),  '!':  (KEY_LEFT_SHIFT, 0x1E),
-    '"':  (KEY_LEFT_SHIFT, 0x34),  '#':  (KEY_LEFT_SHIFT, 0x20),
-    '$':  (KEY_LEFT_SHIFT, 0x21),  '%':  (KEY_LEFT_SHIFT, 0x22),
-    '&':  (KEY_LEFT_SHIFT, 0x24),  "'":  (0,              0x34),
-    '(':  (KEY_LEFT_SHIFT, 0x26),  ')':  (KEY_LEFT_SHIFT, 0x27),
-    '*':  (KEY_LEFT_SHIFT, 0x25),  '+':  (KEY_LEFT_SHIFT, 0x2E),
-    ',':  (0,              0x36),  '-':  (0,              0x2D),
-    '.':  (0,              0x37),  '/':  (0,              0x38),
-    ':':  (KEY_LEFT_SHIFT, 0x33),  ';':  (0,              0x33),
-    '<':  (KEY_LEFT_SHIFT, 0x36),  '=':  (0,              0x2E),
-    '>':  (KEY_LEFT_SHIFT, 0x37),  '?':  (KEY_LEFT_SHIFT, 0x38),
-    '@':  (KEY_LEFT_SHIFT, 0x1F),  '[':  (0,              0x2F),
-    '\\': (0,              0x31),  ']':  (0,              0x30),
-    '^':  (KEY_LEFT_SHIFT, 0x23),  '_':  (KEY_LEFT_SHIFT, 0x2D),
-    '`':  (0,              0x35),  '{':  (KEY_LEFT_SHIFT, 0x2F),
-    '|':  (KEY_LEFT_SHIFT, 0x31),  '}':  (KEY_LEFT_SHIFT, 0x30),
-    '~':  (KEY_LEFT_SHIFT, 0x35),  '\n': (0,              KEY_ENTER),
-    '\r': (0,              KEY_ENTER), '\t': (0,           KEY_TAB),
-    '\b': (0,              KEY_BACKSPACE),
+    ' ': (0, 0x2C), '!': (KEY_LEFT_SHIFT, 0x1E),
+    '"': (KEY_LEFT_SHIFT, 0x34), '#': (KEY_LEFT_SHIFT, 0x20),
+    '$': (KEY_LEFT_SHIFT, 0x21), '%': (KEY_LEFT_SHIFT, 0x22),
+    '&': (KEY_LEFT_SHIFT, 0x24), "'": (0, 0x34),
+    '(': (KEY_LEFT_SHIFT, 0x26), ')': (KEY_LEFT_SHIFT, 0x27),
+    '*': (KEY_LEFT_SHIFT, 0x25), '+': (KEY_LEFT_SHIFT, 0x2E),
+    ',': (0, 0x36), '-': (0, 0x2D),
+    '.': (0, 0x37), '/': (0, 0x38),
+    ':': (KEY_LEFT_SHIFT, 0x33), ';': (0, 0x33),
+    '<': (KEY_LEFT_SHIFT, 0x36), '=': (0, 0x2E),
+    '>': (KEY_LEFT_SHIFT, 0x37), '?': (KEY_LEFT_SHIFT, 0x38),
+    '@': (KEY_LEFT_SHIFT, 0x1F), '[': (0, 0x2F),
+    '\\': (0, 0x31), ']': (0, 0x30),
+    '^': (KEY_LEFT_SHIFT, 0x23), '_': (KEY_LEFT_SHIFT, 0x2D),
+    '`': (0, 0x35), '{': (KEY_LEFT_SHIFT, 0x2F),
+    '|': (KEY_LEFT_SHIFT, 0x31), '}': (KEY_LEFT_SHIFT, 0x30),
+    '~': (KEY_LEFT_SHIFT, 0x35), '\n': (0, KEY_ENTER),
+    '\r': (0, KEY_ENTER), '\t': (0, KEY_TAB),
+    '\b': (0, KEY_BACKSPACE),
 }
 
 
@@ -301,9 +344,9 @@ class MIDIWrapper:
         except AttributeError:
             return True
 
-    def on_open(self, fn):           self._on_open = fn
-    def on_note_on(self, fn):        self._on_note_on = fn
-    def on_note_off(self, fn):       self._on_note_off = fn
+    def on_open(self, fn): self._on_open = fn
+    def on_note_on(self, fn): self._on_note_on = fn
+    def on_note_off(self, fn): self._on_note_off = fn
     def on_control_change(self, fn): self._on_control_change = fn
 
     def note_on(self, channel, note, velocity=127):
@@ -358,19 +401,33 @@ class MIDIWrapper:
 # Composite device controller
 class ControlDeckUSB:
     def __init__(self):
-        self.serial   = SerialWrapper()
+        self.serial = SerialWrapper()
         self.keyboard = KeyboardWrapper()
-        self.midi     = MIDIWrapper()
-        self._active  = False
+        self.midi = MIDIWrapper()
+        self._active = False
 
     def begin(self, timeout_s=5.0):
         if self._active:
             return
         self.serial.println("Initializing composite USB (CDC + HID + MIDI)...")
+        self.serial.println(
+            "  Identity: VID=0x{:04X} PID=0x{:04X}  '{}' / '{}'".format(
+                USB_VENDOR_ID if USB_VENDOR_ID is not None else 0,
+                USB_PRODUCT_ID if USB_PRODUCT_ID is not None else 0,
+                USB_MANUFACTURER or "(default)",
+                USB_PRODUCT_NAME or "(default)",
+            )
+        )
         usb.device.get().init(
             self.keyboard.intf,
             self.midi.intf,
             builtin_driver=True,
+            id_vendor=USB_VENDOR_ID,
+            id_product=USB_PRODUCT_ID,
+            manufacturer_str=USB_MANUFACTURER,
+            product_str=USB_PRODUCT_NAME,
+            serial_str=USB_SERIAL_NUMBER,
+            bcd_device=USB_DEVICE_VERSION,
         )
 
         deadline = time.ticks_add(time.ticks_ms(), int(timeout_s * 1000))
